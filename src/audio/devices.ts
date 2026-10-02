@@ -842,7 +842,10 @@ class Eq7 extends Tone.ToneAudioNode {
 }
 
 // Construct one of the consolidated sf-fx worklet processors (sf-chorus /
-// sf-phaser / sf-shifter / sf-autotune — see public/sf-fx.js). Returns null
+// sf-phaser / sf-shifter / sf-autotune — see public/sf-fx.js). Initial params
+// ride in on processorOptions, which reaches the processor's CONSTRUCTOR; a
+// port message loses the race against an OfflineAudioContext render, which
+// bounced every worklet device at its defaults. Returns null
 // when the module isn't registered on the current context (preload failed or
 // timed out) — callers fall back to the original Tone composite so audio never
 // breaks. Registered live by engine.doStart and per-render by render.ts.
@@ -857,8 +860,8 @@ function fxWorkletNode(name: string, init: Record<string, number>): AudioWorklet
     const node = Tone.getContext().createAudioWorkletNode(name, {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+      processorOptions: { init },
     }) as unknown as AudioWorkletNode
-    node.port.postMessage({ init })
     return node
   } catch { return null }
 }
@@ -1026,8 +1029,8 @@ export function makeEffect(type: string, p: Record<string, number>): Fx {
         const node = Tone.getContext().createAudioWorkletNode('sf-mbdyn', {
           numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
           channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+          processorOptions: { init: p },
         }) as unknown as AudioWorkletNode
-        node.port.postMessage({ init: p })
         node.port.onmessage = e => { if (e.data?.gr) grLast = e.data.gr as number[] }
         return {
           // a raw AudioWorkletNode IS an AudioNode; Tone.connect handles it at

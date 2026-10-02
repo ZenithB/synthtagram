@@ -99,6 +99,13 @@ class SFShifter extends AudioWorkletProcessor {
     this.mix = 1
     this.tmpL = null
     this.tmpR = null
+    // Initial params arrive through processorOptions, NOT the port: a port
+    // message is delivered on the control-message queue, and an
+    // OfflineAudioContext can render the whole bounce before that queue is
+    // drained — the device then renders with its DEFAULTS. processorOptions is
+    // structured-cloned into this constructor at node creation, so it is always
+    // in place for sample 0. The port stays for live param changes.
+    if (o.init) for (const k in o.init) this.set(k, o.init[k])
     this.port.onmessage = e => {
       const d = e.data
       if (d.init) for (const k in d.init) this.set(k, d.init[k])
@@ -165,7 +172,7 @@ const DETECT_N = 1024        // analysis window (decimated samples ≈ 46ms @ 44
 const DETECT_HOP = 512       // input samples between detections (~12ms @ 44.1k)
 
 class SFAutotune extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super()
     this.core = new ShiftCore(0.06)
     this.amount = 1
@@ -185,6 +192,14 @@ class SFAutotune extends AudioWorkletProcessor {
     this.ana = new Float32Array(DETECT_N)
     this.tmpL = null
     this.tmpR = null
+    // Initial params arrive through processorOptions, NOT the port: a port
+    // message is delivered on the control-message queue, and an
+    // OfflineAudioContext can render the whole bounce before that queue is
+    // drained — the device then renders with its DEFAULTS. processorOptions is
+    // structured-cloned into this constructor at node creation, so it is always
+    // in place for sample 0. The port stays for live param changes.
+    const o = (options && options.processorOptions) || {}
+    if (o.init) for (const k in o.init) this.set(k, o.init[k])
     this.port.onmessage = e => {
       const d = e.data
       if (d.init) for (const k in d.init) this.set(k, d.init[k])

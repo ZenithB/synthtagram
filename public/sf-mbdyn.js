@@ -37,7 +37,7 @@ function hpCoeffs(f) {
 }
 
 class MultibandDynamics extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super()
     this.p = {
       mode: 0, xlo: 250, xhi: 2500, attack: 0.02, release: 0.18,
@@ -52,6 +52,15 @@ class MultibandDynamics extends AudioWorkletProcessor {
     this.attC = 0; this.relC = 0
     this.rep = 0
     this.repEvery = Math.max(256, Math.floor(sampleRate * 0.03))
+    // Initial params arrive through processorOptions, NOT the port: a port
+    // message is delivered on the control-message queue, and an
+    // OfflineAudioContext can render the whole bounce before that queue is
+    // drained — the device then renders with its DEFAULTS. processorOptions is
+    // structured-cloned into this constructor at node creation, so it is always
+    // in place for sample 0. The port stays for live param changes.
+    const init = (options && options.processorOptions && options.processorOptions.init) || null
+    if (init) for (const k in init) this.setParam(k, init[k])
+
     this.dirty = true
     this.port.onmessage = e => {
       const d = e.data
