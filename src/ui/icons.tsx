@@ -191,6 +191,11 @@ const ICONS: Record<string, React.ReactNode> = {
     <rect x="10" y="1.6" width="3.6" height="3.6" {...F} opacity="0.45" />
   </>,
   comp: <path d="M3 4 L7 8 L3 12 M13 4 L9 8 L13 12" />,
+  // gate: a signal chopped into a square pulse, with the threshold it crosses
+  gate: <>
+    <path d="M2 12.5 H5 V4 H8.5 V12.5 H11.5 V4 H14" />
+    <line x1="1.5" y1="8.2" x2="14.5" y2="8.2" strokeDasharray="2 2" opacity="0.55" />
+  </>,
   opto: <>
     <circle cx="8" cy="8" r="3" {...F} />
     <circle cx="8" cy="8" r="5.6" />

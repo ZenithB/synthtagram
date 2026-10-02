@@ -377,20 +377,23 @@ class Engine {
     } catch { /* probe is best-effort; never let it break audio */ }
   }
 
-  // Worklet-backed effects (sf-mbdyn multiband; sf-fx chorus/phaser/shifter/
-  // autotune) are single AudioWorklet nodes, so their modules must be registered
+  // Worklet-backed effects (sf-mbdyn multiband; sf-gate gate/expander; sf-fx
+  // chorus/phaser/shifter/autotune) are single AudioWorklet nodes, so their modules must be registered
   // before any track that uses them is built. Loaded once at start; each device
   // falls back cleanly (passthrough / Tone composite) if registration fails.
   private mbWorkletReady: Promise<void> | null = null
   private fxWorkletReady: Promise<void> | null = null
+  private gateWorkletReady: Promise<void> | null = null
   private async ensureMbWorklet() {
     try {
       const ctx = Tone.getContext().rawContext as AudioContext
       if (!ctx.audioWorklet) return
       if (!this.mbWorkletReady) this.mbWorkletReady = ctx.audioWorklet.addModule('/sf-mbdyn.js')
       if (!this.fxWorkletReady) this.fxWorkletReady = ctx.audioWorklet.addModule('/sf-fx.js')
+      if (!this.gateWorkletReady) this.gateWorkletReady = ctx.audioWorklet.addModule('/sf-gate.js')
       await this.mbWorkletReady
       await this.fxWorkletReady
+      await this.gateWorkletReady
     } catch { /* best-effort; devices degrade to passthrough/Tone if unavailable */ }
   }
 
