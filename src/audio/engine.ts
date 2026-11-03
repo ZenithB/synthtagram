@@ -386,6 +386,7 @@ class Engine {
   private mbWorkletReady: Promise<void> | null = null
   private fxWorkletReady: Promise<void> | null = null
   private gateWorkletReady: Promise<void> | null = null
+  private destroyerWorkletReady: Promise<void> | null = null
   private fx4WorkletReady: Promise<void> | null = null
   private async ensureMbWorklet() {
     try {
@@ -394,12 +395,14 @@ class Engine {
       if (!this.mbWorkletReady) this.mbWorkletReady = ctx.audioWorklet.addModule('/sf-mbdyn.js')
       if (!this.fxWorkletReady) this.fxWorkletReady = ctx.audioWorklet.addModule('/sf-fx.js')
       if (!this.gateWorkletReady) this.gateWorkletReady = ctx.audioWorklet.addModule('/sf-gate.js')
+      if (!this.destroyerWorkletReady) this.destroyerWorkletReady = ctx.audioWorklet.addModule('/sf-destroyer.js')
       if (!this.fx4WorkletReady) {
         this.fx4WorkletReady = Promise.all(FX4_WORKLETS.map(u => ctx.audioWorklet.addModule(u))).then(() => {})
       }
       await this.mbWorkletReady
       await this.fxWorkletReady
       await this.gateWorkletReady
+      await this.destroyerWorkletReady
       await this.fx4WorkletReady
     } catch { /* best-effort; devices degrade to passthrough/Tone if unavailable */ }
   }

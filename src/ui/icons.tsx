@@ -192,6 +192,10 @@ const ICONS: Record<string, React.ReactNode> = {
   </>,
   comp: <path d="M3 4 L7 8 L3 12 M13 4 L9 8 L13 12" />,
   // gate: a signal chopped into a square pulse, with the threshold it crosses
+  destroyer: <>
+    <path d="M1.5 8 L3.5 3.5 H6 L7.5 8 L9 12.5 H11.5 L13 8 L14.5 5" />
+    <path d="M5 1.5 L4 4 M11 14.5 L12 12" opacity="0.6" />
+  </>,
   orbit: <>
     <ellipse cx="8" cy="8.5" rx="6.5" ry="3" />
     <circle cx="8" cy="8" r="2" />

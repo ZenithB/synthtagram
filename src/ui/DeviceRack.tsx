@@ -648,7 +648,7 @@ function DuckSource({ trackId, fxId, fx }: { trackId: string; fxId: string; fx: 
 }
 
 // effects with enough params to need the wide multi-row card layout
-const WIDE_FX = new Set(['mbcomp', 'eq7', 'gate', 'orbit', 'stutter', 'dropout', 'cloud'])
+const WIDE_FX = new Set(['mbcomp', 'eq7', 'gate', 'destroyer', 'orbit', 'stutter', 'dropout', 'cloud'])
 
 function FxCard({ trackId, fx }: { trackId: string; fx: Y.Map<any> }) {
   const type = fx.get('type') as string
