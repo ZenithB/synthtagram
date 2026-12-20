@@ -29,6 +29,14 @@ Real-time collaboration is the most-wished "someday" feature across every DAW co
 - A **key-aware chord progression generator**: 16 named progressions (with roman numerals) that render into whatever key/scale the project is set to — a "chord track"-style helper users have long asked DAWs for.
 - 7 instruments + 17 effects, all schema-driven so every one works identically in the live engine, the preset system and the offline renderer.
 
+## Grab, Bank and Kitbash
+
+- **Grab** anything after you heard it: every track, bus and the master keep their last 8 seconds, so `N` (selected track) or `Shift+N` (master) saves the last complete hit, the last 1/2/4 bars (transport-aligned) or the raw window into a **Bank**.
+- **Grab Note**: right-click a note or pad to re-render just that note through every bus, send and the master — the clean version of a sound buried in the mix.
+- **Outside capture**: listen to a mic/interface input, or a browser tab / the screen with its audio, and grab from it the same way.
+- **Bank**: 16 slots per bank with a mini editor (trim, fades, gain, normalise, reverse, pitch, detected note, chop, undo), quick Record, and a **Sound map** that plots your library by length and brightness with *find similar*.
+- **Kitbash**: a 16-pad × 4-layer sampler drum machine for drum tracks — per-layer tune/start/delay/decay, per-pad tone/drive/pan, choke groups, Stack/Velocity/Cycle/Random layer modes, Flatten pad, slice a loop to pads (with a replay clip), Mutate and snapshots. Drag a whole Bank onto it to load the pads.
+
 ## Quality-of-life defaults
 
 - Launch quantize is editable (None / 1 / 2 / 4 bars) and shown in the top bar — the #1 "why does my clip start late" confusion, made visible.

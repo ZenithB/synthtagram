@@ -13,7 +13,7 @@ import {
   createClip, trackById, returns, ensureReturns, midifxOf, envKeys, envPoints, followOf, scenes, sceneIndex,
   isAudioClip, masterFx, masterAuto, barTicks, beatTicks, timeSig,
 } from '../state/doc'
-import { makeInstrument, makeEffect, setRateBpm, fxNeutral, Inst, Fx } from './devices'
+import { makeInstrument, makeEffect, setRateBpm, fxNeutral, Inst, Fx, kitbashBuffers } from './devices'
 import { instSchema, fxSchema, lfoShapeValue, LFO_DIV_TICKS, LFO_PARAMS, mixSpec, midiFxSchema, valueFromSpec, ParamSpec } from './schema'
 import { getSampleBuffer, onSampleReady } from './samples'
 import { clipAudioBuffer, configureAudioPlayer, audioFieldsFromMap, audioRate } from './audioclip'
@@ -25,6 +25,18 @@ import { setUI, toast, ui } from '../state/store'
 const STOP = '__stop__'
 // Single-worklet effects added together (Orbit, Stutter, Dropout, Cloud)
 const FX4_WORKLETS = ['/sf-orbit.js', '/sf-stutter.js', '/sf-dropout.js', '/sf-cloud.js']
+/** Seconds each Grab tap remembers (stereo f32: ~3 MB per tap at 48 kHz). */
+const GRAB_SECONDS = 8
+
+/** A Grab tap's retroactive window: the last few seconds of one output,
+ *  oldest sample first. `endTicks` is the transport position of the last
+ *  sample while playing (null when stopped) — bar grabs align to it. */
+export type GrabWindow = {
+  channels: Float32Array[]
+  sampleRate: number
+  endTicks: number | null
+  bpm: number
+}
 
 // `bypassed`: the device's params make it audibly transparent (fxNeutral) and
 // nothing (LFO/macro/automation) targets it, so the chain is wired AROUND it.
@@ -388,6 +400,8 @@ class Engine {
   private gateWorkletReady: Promise<void> | null = null
   private destroyerWorkletReady: Promise<void> | null = null
   private fx4WorkletReady: Promise<void> | null = null
+  private grabWorkletReady: Promise<void> | null = null
+  private kitbashWorkletReady: Promise<void> | null = null
   private async ensureMbWorklet() {
     try {
       const ctx = Tone.getContext().rawContext as AudioContext
@@ -399,11 +413,15 @@ class Engine {
       if (!this.fx4WorkletReady) {
         this.fx4WorkletReady = Promise.all(FX4_WORKLETS.map(u => ctx.audioWorklet.addModule(u))).then(() => {})
       }
+      if (!this.grabWorkletReady) this.grabWorkletReady = ctx.audioWorklet.addModule('/sf-grab.js')
+      if (!this.kitbashWorkletReady) this.kitbashWorkletReady = ctx.audioWorklet.addModule('/sf-kitbash.js')
       await this.mbWorkletReady
       await this.fxWorkletReady
       await this.gateWorkletReady
       await this.destroyerWorkletReady
       await this.fx4WorkletReady
+      await this.grabWorkletReady
+      await this.kitbashWorkletReady
     } catch { /* best-effort; devices degrade to passthrough/Tone if unavailable */ }
   }
 
@@ -518,6 +536,9 @@ class Engine {
     // stay a passthrough until some bypass toggle forced a rebuild — the
     // "master effects don't work until I bypass something" session-start bug.
     await this.ensureMbWorklet()
+    // Grab: the master tap hangs off the post-limiter capture point (exactly
+    // what is heard); track/bus taps attach in buildTrack.
+    this.connectGrab('master', this.captureTap)
     this.masterChainOut = this.master
     this.buildMasterFx()
     masterFx.observeDeep(this.onMasterFxDeep)
@@ -533,8 +554,8 @@ class Engine {
         const ity = it.get('type')
         if ((ity === 'sampler' || ity === 'ksampler' || ity === 'granular') && it.get('sampleId') === id) {
           this.scheduleRebuildTrack(t.get('id'))
-        } else if (it.get('type') === 'drum') {
-          const ps = it.get('padSamples') as Y.Map<string> | undefined
+        } else if (it.get('type') === 'drum' || it.get('type') === 'kitbash') {
+          const ps = it.get(it.get('type') === 'drum' ? 'padSamples' : 'layers') as Y.Map<string> | undefined
           let used = false
           ps?.forEach(v => { if (v === id) used = true })
           if (used) this.scheduleRebuildTrack(t.get('id'))
@@ -1222,9 +1243,12 @@ class Engine {
         ps.forEach((sid, k) => { const b = getSampleBuffer(sid); if (b) padBuffers!.set(+k, b) })
       }
     }
+    const layerBuffers = !isFrozenTrack && it.get('type') === 'kitbash'
+      ? kitbashBuffers((it.get('layers') as Y.Map<string> | undefined)?.toJSON())
+      : undefined
     const inst = isFrozenTrack
       ? makeInstrument('audiobus', {})
-      : makeInstrument(it.get('type'), (it.get('params') as Y.Map<number>).toJSON(), buf, padBuffers)
+      : makeInstrument(it.get('type'), (it.get('params') as Y.Map<number>).toJSON(), buf, padBuffers, layerBuffers)
     const fx = this.buildFxList(t, tid, isFrozenTrack)
     // Stereo-preserving strip: pan → volume. We use a RAW StereoPannerNode
     // because Tone.Panner (like Tone.Channel) downmixes stereo input to mono —
@@ -1240,6 +1264,7 @@ class Engine {
     Tone.connect(inst.out, instOut)
     this.wireFx(tid, instOut, instMeter, fx, panner)
     Tone.connect(panner, vol)
+    this.connectGrab(tid, vol)
     const isBus = t.get('kind') === 'bus'
     // Buses route to their `output` target (master or another bus) in rewireBuses,
     // after every track exists; normal tracks go straight to master.
@@ -1550,6 +1575,9 @@ class Engine {
     tracks.forEach(t => ids.add(t.get('id')))
     for (const tid of [...this.frozen.keys()]) if (!ids.has(tid)) this.frozen.delete(tid)
     ;[...this.built.values()].filter(r => !ids.has(r.id)).forEach(r => this.disposeTrack(r))
+    for (const [tid, node] of [...this.grabTaps]) {
+      if (tid !== 'master' && !ids.has(tid)) { try { node.disconnect() } catch { /* ok */ } this.grabTaps.delete(tid) }
+    }
     tracks.forEach(t => {
       if (!this.built.has(t.get('id'))) this.buildTrack(t)
     })
@@ -1675,9 +1703,12 @@ class Engine {
           let rebuild = false
           ev.changes.keys.forEach((_c, key) => {
             if (key === 'out') rec.instOut.volume.rampTo((t.get('inst') as Y.Map<any>).get('out') ?? 0, 0.03)
+            else if (key === 'kbSnaps') { /* stored snapshots: no audio change */ }
             else rebuild = true
           })
           if (rebuild) structural.add(tid)
+        } else if (path[2] === 'layerNames' || path[2] === 'padNames') {
+          /* display names only */
         } else structural.add(tid)
       } else if (path[1] === 'fx') {
         if (path.length >= 4 && path[3] === 'params') {
@@ -2590,7 +2621,7 @@ class Engine {
   private fireDucks(tid: string, pitch: number, when: number) {
     const list = this.duckTriggers.get(tid)
     if (!list) return
-    const pad = ((pitch % 8) + 8) % 8
+    const pad = ((pitch % 16) + 16) % 16   // Drum Kit pads 0–7, Kitbash 0–15
     for (const d of list) if (d.pitch < 0 || d.pitch === pad) d.fx.trigger?.(when)
   }
 
@@ -2779,6 +2810,101 @@ class Engine {
 
   /** Play a sample once (browser audition / preview, capped at 10s).
    *  Clicking the sample that's already auditioning stops it instead. */
+  // ---------------- Grab (retroactive capture) ----------------
+  // One sf-grab ring per track/bus output plus the master. Taps are keyed by
+  // track id and OUTLIVE track rebuilds (a structural edit rebuilds the strip,
+  // the new fader just reconnects to the same ring), so editing a device never
+  // throws away the last seconds you might want to grab.
+  private grabTaps = new Map<string, AudioWorkletNode>()
+  private grabSink: GainNode | null = null
+  private grabReq = 0
+
+  private connectGrab(id: string, from: Tone.ToneAudioNode) {
+    try {
+      const ctx = Tone.getContext().rawContext as AudioContext
+      let node = this.grabTaps.get(id)
+      if (!node) {
+        node = new AudioWorkletNode(ctx, 'sf-grab', {
+          numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+          channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+          processorOptions: { seconds: GRAB_SECONDS },
+        })
+        if (!this.grabSink) {
+          this.grabSink = ctx.createGain()
+          this.grabSink.gain.value = 0
+          this.grabSink.connect(ctx.destination)
+        }
+        node.connect(this.grabSink)
+        this.grabTaps.set(id, node)
+      }
+      Tone.connect(from, node)
+    } catch { /* no worklet support: Grab reports "nothing to grab" */ }
+  }
+
+  /** Outside capture (web-only): feed a live source (mic/interface or a
+   *  shared tab/screen) into its own Grab ring under `id` ('input'). */
+  attachGrabSource(id: string, node: AudioNode) {
+    this.detachGrabSource(id)
+    const n = new Tone.Gain(1)
+    Tone.connect(node as unknown as Tone.ToneAudioNode, n)
+    this.connectGrab(id, n)
+    this.grabSources.set(id, n)
+  }
+  detachGrabSource(id: string) {
+    const n = this.grabSources.get(id)
+    if (n) { try { n.dispose() } catch { /* ok */ } this.grabSources.delete(id) }
+    const tap = this.grabTaps.get(id)
+    if (tap) { try { tap.disconnect() } catch { /* ok */ } this.grabTaps.delete(id) }
+  }
+  private grabSources = new Map<string, Tone.Gain>()
+
+  async grabTap(target: string): Promise<GrabWindow | null> {
+    const node = this.grabTaps.get(target)
+    if (!node) return null
+    const id = ++this.grabReq
+    const msg = await new Promise<any>(resolve => {
+      const prev = node.port.onmessage
+      const timer = setTimeout(() => { node.port.onmessage = prev; resolve(null) }, 2000)
+      node.port.onmessage = e => {
+        if (e.data?.id !== id) return
+        clearTimeout(timer)
+        node.port.onmessage = prev
+        resolve(e.data)
+      }
+      node.port.postMessage({ get: id })
+    })
+    if (!msg) return null
+    const playing = this.transport.state === 'started'
+    return {
+      channels: [msg.l as Float32Array, msg.r as Float32Array],
+      sampleRate: msg.sampleRate as number,
+      endTicks: playing ? this.transport.getTicksAtTime(msg.endTime) : null,
+      bpm: this.transport.bpm.value,
+    }
+  }
+
+  private previewSrc: AudioBufferSourceNode | null = null
+  previewPcm(channels: Float32Array[], sampleRate: number) {
+    this.stopPreviewPcm()
+    if (!channels.length || !channels[0].length) return
+    void this.ensureStarted().then(() => {
+      const ctx = Tone.getContext().rawContext as AudioContext
+      const buf = ctx.createBuffer(channels.length, channels[0].length, sampleRate)
+      channels.forEach((c, i) => buf.copyToChannel(c as Float32Array<ArrayBuffer>, i))
+      const src = ctx.createBufferSource()
+      src.buffer = buf
+      // straight to the output: a preview must not run through (or be grabbed
+      // by) the master chain
+      src.connect(ctx.destination)
+      src.onended = () => { if (this.previewSrc === src) this.previewSrc = null }
+      this.previewSrc = src
+      src.start()
+    })
+  }
+  stopPreviewPcm() {
+    if (this.previewSrc) { try { this.previewSrc.stop() } catch { /* ok */ } this.previewSrc = null }
+  }
+
   async auditionSample(sampleId: string) {
     if (this.auditionId === sampleId && this.auditionPlayer) { this.stopAudition(); return }
     await this.ensureStarted()

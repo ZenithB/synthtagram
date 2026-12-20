@@ -24,6 +24,10 @@ const ICONS: Record<string, React.ReactNode> = {
     <path d="M3 9.5 v3 a1 1 0 0 0 1 1 h8 a1 1 0 0 0 1-1 v-3" />
     <path d="M8 2.2 v6.3 M5.4 6.2 L8 8.8 L10.6 6.2" />
   </>,
+  grab: <>
+    <path d="M2.5 5.5 V2.5 H5.5 M10.5 2.5 H13.5 V5.5 M13.5 10.5 V13.5 H10.5 M5.5 13.5 H2.5 V10.5" />
+    <circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none" />
+  </>,
   clock: <>
     <circle cx="8" cy="8" r="5.6" />
     <path d="M8 4.8 V8 L10.6 9.6" />
@@ -145,6 +149,12 @@ const ICONS: Record<string, React.ReactNode> = {
   keys: <>
     <rect x="2.4" y="3.6" width="11.2" height="8.8" rx="1.2" />
     <path d="M6.1 3.6 v5 M9.9 3.6 v5" />
+  </>,
+  kitbash: <>
+    <rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" />
+    <rect x="2" y="9" width="5" height="5" rx="1" />
+    <rect x="9" y="9" width="5" height="5" rx="1" {...F} opacity="0.55" />
+    <rect x="10.5" y="10.5" width="5" height="5" rx="1" />
   </>,
   drum: <>
     <path d="M3.4 12.8 L11.2 3.6 M12.6 12.8 L4.8 3.6" />

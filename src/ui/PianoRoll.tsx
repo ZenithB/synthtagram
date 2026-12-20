@@ -5,7 +5,9 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import * as Y from 'yjs'
-import { BAR, GRID_OPTIONS, DRUM_PADS, STEP16, Note, clamp, CLIP_COLORS } from '../types'
+import { BAR, GRID_OPTIONS, STEP16, Note, clamp, CLIP_COLORS } from '../types'
+import { padCountOf, padNamesOf } from '../audio/pads'
+import { grabNote } from '../audio/bank'
 import {
   getClipMap, notesOf, addNote, addNotes, updateNotes, deleteNotes, setClipField, meta, trackById,
   envPoints, setEnvPoints, followOf, setFollow, barTicks, beatTicks,
@@ -91,7 +93,7 @@ function StepGrid({ clipMap, trackId, selClip, step }: { clipMap: Y.Map<any>; tr
   return (
     <div className="step-grid" ref={gridRef}>
       <div className="step-playhead" ref={phRef} style={{ opacity: 0 }} />
-      {DRUM_PADS.map((name, pad) => (
+      {padNamesOf(trackId ? trackById(trackId) : undefined).map((name, pad) => (
         <div key={pad} className="step-row">
           <button className="step-pad" onClick={() => engine.previewOn(trackId, pad, 0.9)}>{name}</button>
           <div className="step-cells">
@@ -187,6 +189,7 @@ export function PianoRoll() {
     ? (selClip.kind === 'session' ? selClip.trackId : clipMap?.get('trackId') ?? null)
     : null
   const isDrum = trackId ? trackById(trackId)?.get('kind') === 'drum' : false
+  const drumNames = isDrum ? padNamesOf(trackId ? trackById(trackId) : undefined) : []
   const trackColor = trackId ? CLIP_COLORS[trackById(trackId)?.get('color') ?? 0] : '#888'
   const root = meta.get('root') ?? 9
   const scaleId = meta.get('scale') ?? 'minor'
@@ -200,7 +203,7 @@ export function PianoRoll() {
   const rowH = Math.max(4, Math.round((isDrum ? 30 : 13) * view.current.rowZoom))
   const pitches: number[] = []
   if (isDrum) {
-    for (let p = DRUM_PADS.length - 1; p >= 0; p--) pitches.push(p)
+    for (let p = padCountOf(trackId ? trackById(trackId) : undefined) - 1; p >= 0; p--) pitches.push(p)
   } else if (fold) {
     for (let p = MAX_P; p >= MIN_P; p--) if (inScale(p, root, scaleId)) pitches.push(p)
   } else {
@@ -485,7 +488,7 @@ export function PianoRoll() {
           ctx.fillRect(0, y, KEY_W - 1, rowH - 1)
           ctx.fillStyle = pal.text
           ctx.font = '9px sans-serif'
-          ctx.fillText(DRUM_PADS[p], 4, y + rowH / 2 + 3)
+          ctx.fillText(drumNames[p] ?? `Pad ${p + 1}`, 4, y + rowH / 2 + 3)
         } else {
           const black = [1, 3, 6, 8, 10].includes(p % 12)
           ctx.fillStyle = black ? pal.keyBlack : pal.keyWhite
@@ -852,6 +855,13 @@ export function PianoRoll() {
         { label: <><Icon name="grid" size={12} /> Paste here</>, fn: () => pasteAt(atTick), disabled: !noteClip.length },
         { label: <><Icon name="close" size={12} /> Delete</>, fn: () => { deleteNotes(clipMap, ids, 'Delete notes'); sel.current = new Set(); bump() }, danger: true },
         'sep',
+        ...(trackId ? [{
+          label: <><Icon name="grab" size={12} /> Grab this note → Bank</>,
+          fn: () => {
+            const ticksPerSec = ((meta.get('bpm') as number) || 120) / 60 * 96
+            void grabNote(trackId, hit[1].p, hit[1].v ?? 1, Math.min(4, Math.max(0.05, hit[1].d / ticksPerSec)))
+          },
+        }, 'sep' as const] : []),
         { label: <><Icon name="chord" size={12} /> Chordify</>, fn: () => replaceSel(ids, tools.chordify(selEntries(ids), root, scaleId), 'Chordify') },
         { label: <><Icon name="arpUp" size={12} /> Arpeggiate</>, fn: () => replaceSel(ids, tools.arpeggiate(selEntries(ids), gridTicks, 'up'), 'Arpeggiate') },
         { label: <><Icon name="dice" size={12} /> Humanize</>, fn: () => setOnSelHumanize(ids) },
