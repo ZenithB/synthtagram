@@ -30,6 +30,12 @@ const GRAB_SECONDS = 8
 /** Auditions/previews play 6 dB down (samples and grabs are normalised hot). */
 const PREVIEW_DB = -6
 const PREVIEW_GAIN = Math.pow(10, PREVIEW_DB / 20)
+/** Simultaneous preview voices (matches the Synthyy native lane). */
+const PREVIEW_VOICES = 16
+/** How a preview treats the ones already playing: 'exclusive' stops them
+ *  (mouse auditions), 'poly' layers (MIDI pads), 'restart' layers but cuts
+ *  the voice started with the same key. */
+export type PreviewMode = 'exclusive' | 'poly' | 'restart'
 
 /** A Grab tap's retroactive window: the last few seconds of one output,
  *  oldest sample first. `endTicks` is the transport position of the last
@@ -2886,11 +2892,16 @@ class Engine {
     }
   }
 
-  private previewSrc: AudioBufferSourceNode | null = null
-  previewPcm(channels: Float32Array[], sampleRate: number) {
-    this.stopPreviewPcm()
+  // Preview voices (same rules as the native lane, sf-engine PreviewMode):
+  // 'exclusive' stops the others, 'poly' layers, 'restart' cuts only the
+  // voice with the same key. Capped at PREVIEW_VOICES (oldest stolen).
+  private previewVoices: { src: AudioBufferSourceNode; key: number }[] = []
+  previewPcm(channels: Float32Array[], sampleRate: number, mode: PreviewMode = 'exclusive', key = 0) {
+    if (mode === 'exclusive') this.stopPreviewPcm()
+    else if (mode === 'restart') this.stopPreviewVoices(v => v.key === key)
     if (!channels.length || !channels[0].length) return
     void this.ensureStarted().then(() => {
+      while (this.previewVoices.length >= PREVIEW_VOICES) this.stopPreviewVoices(v => v === this.previewVoices[0])
       const ctx = Tone.getContext().rawContext as AudioContext
       const buf = ctx.createBuffer(channels.length, channels[0].length, sampleRate)
       channels.forEach((c, i) => buf.copyToChannel(c as Float32Array<ArrayBuffer>, i))
@@ -2903,15 +2914,23 @@ class Engine {
       g.gain.value = PREVIEW_GAIN
       src.connect(g)
       Tone.connect(g as unknown as Tone.ToneAudioNode, this.limiter)
-      src.addEventListener('ended', () => { try { g.disconnect() } catch { /* ok */ } })
-      src.onended = () => { if (this.previewSrc === src) this.previewSrc = null }
-      this.previewSrc = src
+      const voice = { src, key }
+      src.addEventListener('ended', () => {
+        try { g.disconnect() } catch { /* ok */ }
+        this.previewVoices = this.previewVoices.filter(v => v !== voice)
+      })
+      this.previewVoices.push(voice)
       src.start()
     })
   }
-  stopPreviewPcm() {
-    if (this.previewSrc) { try { this.previewSrc.stop() } catch { /* ok */ } this.previewSrc = null }
+  private stopPreviewVoices(match: (v: { src: AudioBufferSourceNode; key: number }) => boolean) {
+    const keep: typeof this.previewVoices = []
+    for (const v of this.previewVoices) {
+      if (match(v)) { try { v.src.stop() } catch { /* ok */ } } else keep.push(v)
+    }
+    this.previewVoices = keep
   }
+  stopPreviewPcm() { this.stopPreviewVoices(() => true) }
 
   async auditionSample(sampleId: string) {
     if (this.auditionId === sampleId && this.auditionPlayer) { this.stopAudition(); return }
