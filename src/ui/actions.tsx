@@ -15,6 +15,7 @@ import { setUI, toast, ui } from '../state/store'
 import { setPresence } from '../state/net'
 import { engine } from '../audio/engine'
 import { meta } from '../state/doc'
+import { isMidiFile } from '../midilib'
 import { getSampleBuffer, importSampleFilesBulk, looksLikeAudio, startInputRecording } from '../audio/samples'
 import { trackInput } from '../state/inputs'
 import { DRUM_PACKS, packSampleId, ROLE_LABEL, RoleName } from '../audio/drumpacks'
@@ -112,11 +113,14 @@ export async function importAudioToBank(items: { file: File; folder: string }[])
 export function pickAudioFiles(folder = '') {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = 'audio/*'
+  input.accept = 'audio/*,.mid,.midi'
   input.multiple = true
   input.onchange = () => {
-    const files = [...(input.files ?? [])].filter(looksLikeAudio)
-    importAudioToBank(files.map(file => ({ file, folder })))
+    const picked = [...(input.files ?? [])]
+    const files = picked.filter(looksLikeAudio)
+    if (files.length) importAudioToBank(files.map(file => ({ file, folder })))
+    const midi = picked.filter(isMidiFile)
+    if (midi.length) void import('./MidiImport').then(m => m.openMidiImport(midi))
   }
   input.click()
 }
@@ -463,7 +467,7 @@ export function loadLoop(loop: MidiLoop, targetTrackId?: string, targetSceneId?:
   }
   if (!sceneId) return
   // melodic loops follow the global key; drum loops are pitch-free
-  const built = loop.forDrums ? loop.clip : clipInKey(loop.clip, meta.get('root') ?? 9)
+  const built = loop.forDrums || loop.user ? loop.clip : clipInKey(loop.clip, meta.get('root') ?? 9)
   mutate(`Loop: ${loop.name}`, () => {
     clips.set(clipKey(trackId!, sceneId!), jsonToClipMap(built))
   })
