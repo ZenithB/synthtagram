@@ -286,6 +286,10 @@ export function pcmToWavBytes(channels: Float32Array[], sampleRate: number): Arr
   return ab
 }
 
+/** Store planar PCM (Velcro's wavetable editor) as a lossless sample. */
+export const addRecordedPcm = (name: string, channels: Float32Array[], sampleRate: number) =>
+  store(name, pcmToWavBytes(channels, sampleRate), 'Recordings')
+
 export const addGeneratedSample = (name: string, folder: string, bytes: ArrayBuffer) => store(name, bytes, folder)
 
 const cleanName = (fileName: string) => fileName.replace(/\.[^.]+$/, '').slice(0, 40)

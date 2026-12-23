@@ -7,6 +7,6 @@ export async function promptDialog(title: string, initial = ''): Promise<string 
   return v === null ? null : v.trim() || null
 }
 
-export async function confirmDialog(message: string): Promise<boolean> {
+export async function confirmDialog(message: string, _opts: { danger?: boolean } = {}): Promise<boolean> {
   return window.confirm(message)
 }
